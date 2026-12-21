@@ -1,0 +1,2623 @@
+:root {
+  --bg: #0b0d16;
+  --bg-soft: #141726;
+  --panel: rgba(20, 23, 38, 0.72);
+  --panel-strong: rgba(24, 27, 45, 0.92);
+  --border: rgba(255, 255, 255, 0.08);
+  --text: #e9ecf7;
+  --text-dim: #9aa3bd;
+  --accent: #6ea8ff;
+  --accent-strong: #4c86e8;
+  --user: #3c6fd8;
+  --danger: #e2586b;
+  --warn: #e8b25c;
+  --ok: #58c98a;
+  --radius: 18px;
+  --shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  /*
+   * 立绘大小：1 = 原图，0.5–2 由设置里的 artZoom（百分比）/ 100 得到。
+   * 用**布局尺寸**而不是 transform/scale 实现，浏览器才会按最终显示像素栅格化；
+   * 之前用 scale 时，小窗口放大是把低分辨率纹理拉大，比大窗口不放大明显更糊。
+   * 小于 1 时同时按差值抬底边，复用老「缩小 + 全身可见」的效果。
+   */
+  --art-zoom: 1;
+  /* 大小联动的 Y 位移（px）：放大/缩小时把焦点拉回脸部，叠在用户的 --art-y 上 */
+  --art-focus-y: 0px;
+  /*
+   * 立绘位移（px）：**两轴都是"正数 = 往正方向"的用户语义** —— X 向右、Y 向上。
+   *
+   * Y 的取反**只发生在下面 `.stage__art` 的 translate 里**（CSS 的 Y 轴向下）。
+   * 这是一个刻意的约定，别再改：
+   * 曾经的做法是"CSS 变量存屏幕坐标（Y 正数向下），组件里取反"，结果拖动预览
+   * （组件取反 → -100px）与松手落盘（App 直接写 store 值 → +100px）用了两套坐标，
+   * 一松手立绘就跳到反向，而滑条数字没变 —— 用户报的正是这个 bug。
+   * 现在唯一的换算点在 translate 里，三处写变量（拖动预览 / App 落盘 / 启动读取）写的都是同一个语义。
+   */
+  --art-x: 0px;
+  --art-y: 0px;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', system-ui, -apple-system, sans-serif;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 桌宠模式下窗口是透明的，背景由 .app--pet 覆盖 */
+body.is-pet,
+body.is-pet #root,
+body.is-pet .app {
+  background: transparent;
+}
+
+.app {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.app__bg {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(1200px 700px at 50% 10%, rgba(70, 110, 200, 0.22), transparent 70%),
+    radial-gradient(900px 600px at 15% 100%, rgba(120, 70, 180, 0.18), transparent 70%),
+    linear-gradient(180deg, #0b0d16 0%, #0e1120 60%, #0a0c14 100%);
+  z-index: 0;
+}
+
+body.is-pet .app__bg {
+  display: none;
+}
+
+/* --------------------------- 当前人格指示 --------------------------- */
+/*
+ * 现在是底部栏里的一颗内联胶囊（不再单独占一行），只写角色名。
+ * 原来的 `.persona-bar` 外层整行（含 padding）与「· 切换」提示都已去掉：
+ * 小档窗口 360px 宽，底部栏一行要装下状态点 + 穿透 + 置顶 + 人格 + 三键胶囊 + 齿轮。
+ */
+
+.persona-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  /*
+   * 底栏中间只剩这么多空位。允许吃到两侧各 6px 的栏间距，再长就必须截断，
+   * 否则胶囊会压到「置顶」「齿轮」「窗口三键」（360px 下 6 字起就会发生）。
+   *
+   * flex: none 不能省：默认 flex-shrink 会把它压回中间格子的宽度（360 下约 82px），
+   * 那样 5 个字就先被截了；这里要让它按自然宽度长到 max-width 为止。
+   */
+  flex: none;
+  max-width: calc(100% + 12px);
+  min-width: 0;
+  border: 1px solid rgba(110, 168, 255, 0.5);
+  background: linear-gradient(180deg, rgba(110, 168, 255, 0.92), rgba(76, 134, 232, 0.92));
+  color: #fff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 5px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(76, 134, 232, 0.3);
+  transition: filter 0.15s ease, transform 0.1s ease;
+}
+
+.persona-chip:hover {
+  filter: brightness(1.08);
+}
+
+.persona-chip:active {
+  transform: translateY(1px);
+}
+
+.persona-chip__name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/*
+ * 文字单独一层：滚动用 transform 平移，外层只负责裁剪。
+ * 平移不参与布局，窗口尺寸/悬停状态不会因为文字移动而变化——以前用 text-indent
+ * 动画，桌面端会被重排打断，表现为「抖几下再跳到后半段」。
+ *
+ * 这层是 inline-block，text-overflow 对子盒子不生效，所以溢出时用右侧渐隐代替省略号。
+ */
+.persona-chip__text {
+  display: inline-block;
+  white-space: nowrap;
+  transform: translateX(0);
+  will-change: transform;
+}
+
+/* 溢出但没悬停：右侧渐隐，暗示后面还有字 */
+.persona-chip.is-overflowing:not(:hover):not(:focus-visible) .persona-chip__name {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+}
+
+.persona-chip.is-overflowing:hover .persona-chip__text,
+.persona-chip.is-overflowing:focus-visible .persona-chip__text {
+  animation: persona-name-scroll var(--name-duration, 3s) ease-in-out infinite alternate;
+}
+
+@keyframes persona-name-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(var(--name-shift, 0));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .persona-chip.is-overflowing:hover .persona-chip__text,
+  .persona-chip.is-overflowing:focus-visible .persona-chip__text {
+    /* 不滚动时仍要有「后面还有字」的提示，别退化成硬裁 */
+    animation: none;
+  }
+}
+
+.module-list li.is-active {
+  border-color: rgba(110, 168, 255, 0.55);
+  background: rgba(110, 168, 255, 0.1);
+}
+
+/* ------------------------------ 底部栏 ------------------------------ */
+/*
+ * 主界面唯一的一行状态与操作：左（连接状态点 + 桌宠控制）/ 中（当前人格）/ 右（窗口三键 + 设置齿轮）。
+ * 原来的 `.statusbar` 一行与 `.chip*` 系列已随 StatusBar.tsx 一起删除。
+ */
+
+.bottombar {
+  position: relative;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* 上边距 2px；立绘的位置与大小由设置里的「立绘缩放」「立绘位移」控制（见 .stage__art） */
+  padding: 2px 12px 10px;
+  pointer-events: auto;
+}
+
+.bottombar__left,
+.bottombar__center,
+.bottombar__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bottombar__center {
+  flex: 1;
+  justify-content: center;
+}
+
+/* 连接状态点：绿=已连接 / 红=断开。纯指示，但可点击（开设置），所以 hover 放大一点暗示可点 */
+.statusdot {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  background: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.statusdot:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.statusdot__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+  box-shadow: 0 0 8px var(--ok);
+  transition: width 0.12s ease, height 0.12s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.statusdot:hover .statusdot__dot {
+  width: 10px;
+  height: 10px;
+}
+
+.statusdot--bad .statusdot__dot {
+  background: var(--danger);
+  box-shadow: 0 0 8px var(--danger);
+}
+
+/* 明确写一条绿的：`--ok` 也是气泡/标签在用的颜色，这里保持同一个绿 */
+.statusdot--ok .statusdot__dot {
+  background: var(--ok);
+  box-shadow: 0 0 8px var(--ok);
+}
+
+/* 窗口三键：一颗胶囊装三个按钮，但每个 `<button>` 都是独立的点击判定 */
+.win-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(14, 17, 30, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.win-actions__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: #eaf0ff;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.win-actions__btn svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.win-actions__btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+/* 只有悬停时才变红，其余时间和另外两个键同色 */
+.win-actions__btn--close:hover {
+  background: rgba(226, 88, 107, 0.24);
+  color: #ff8f9e;
+}
+
+/* 只有图标的圆形按钮（设置齿轮） */
+.btn--icon svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ------------------------------ 按钮 ------------------------------ */
+
+.btn {
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  padding: 8px 16px;
+  border-radius: 12px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease, border-color 0.15s ease;
+  font-family: inherit;
+}
+
+.btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn--primary {
+  background: linear-gradient(180deg, var(--accent) 0%, var(--accent-strong) 100%);
+  border-color: transparent;
+  color: #fff;
+  font-weight: 600;
+}
+
+.btn--primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.btn--ghost {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+/* 桌宠窗口是透明的，按钮必须自带深色底，否则在浅色桌面上会看不见 */
+.btn--solid {
+  background: rgba(14, 17, 30, 0.85);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #eaf0ff;
+  font-weight: 500;
+}
+
+.btn--solid:hover:not(:disabled) {
+  background: rgba(30, 40, 66, 0.95);
+  border-color: rgba(110, 168, 255, 0.7);
+}
+
+.btn--danger {
+  border-color: rgba(226, 88, 107, 0.45);
+  color: var(--danger);
+}
+
+.btn--chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.btn--chip.is-active {
+  background: rgba(110, 168, 255, 0.2);
+  border-color: rgba(110, 168, 255, 0.6);
+  color: #cfe3ff;
+}
+
+.btn.is-on {
+  background: rgba(76, 134, 232, 0.88);
+  border-color: rgba(150, 195, 255, 0.9);
+  color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(110, 168, 255, 0.35), 0 4px 14px rgba(76, 134, 232, 0.35);
+}
+
+/*
+ * 穿透态：只让「穿透」按钮保留鼠标命中。
+ *
+ * 穿透开启时主进程只在光标停到「穿透」按钮上时临时恢复窗口命中；从按钮移到
+ * 旁边按钮的那几十毫秒里，浏览器仍会按 hover 给其他按钮加背景/缩放动效
+ * （用户实测能看到）。这里把除穿透按钮外的所有元素都设为 pointer-events:none，
+ * 确保穿透态下旁边的按钮既不 hover 也不出任何动效。
+ *
+ * 用 .app * + !important 是为了压过各处显式写的 pointer-events:auto
+ * （底栏、气泡区、抽屉都有），只留一个白名单例外。
+ */
+body.is-passthrough .app * {
+  pointer-events: none !important;
+}
+
+body.is-passthrough .app .btn--passthrough,
+body.is-passthrough .app .btn--passthrough * {
+  pointer-events: auto !important;
+}
+
+/*
+ * 其它必须点得到的浮层（提示胶囊、撤销胶囊、设置审批卡）自己打 data-passthrough。
+ * 主进程会把这些元素的矩形一起当作穿透热区；这里只是让它们别被上面的全局
+ * pointer-events:none 干掉。
+ */
+body.is-passthrough .app [data-passthrough],
+body.is-passthrough .app [data-passthrough] * {
+  pointer-events: auto !important;
+}
+
+/*
+ * 齿轮按钮（设置）必须放在**所有** `.btn--*` 规则之后。
+ *
+ * 踩过的坑：`.btn--solid`（深底 0.85）与 `.btn--icon` 特异性相同，
+ * 谁写在后面谁赢 —— 早先 `.btn--icon` 写在 `.btn--solid` 之前，
+ * 结果齿轮的深底/亮边框/尺寸全部被 `.btn--solid` 覆盖，
+ * 齿轮在小屏幕上又细又黑（离屏渲染实测 computed = rgba(14,17,30,0.85)、28px）。
+ */
+.btn--icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(9, 12, 22, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  color: #f4f7ff;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+
+.btn--icon:hover:not(:disabled) {
+  background: rgba(30, 40, 66, 0.98);
+  border-color: rgba(110, 168, 255, 0.85);
+  color: #ffffff;
+}
+
+/* --------------------- 桌宠窗口拖拽 --------------------- */
+/*
+ * 拖拽由主进程轮询光标实现（前端 useWindowDrag.ts + desktop/src/main.ts）。
+ *
+ * 拖动区只有显式挂了 useWindowDrag 的两处：
+ *   1. `.dialogue__input` —— 输入行的边框区与内边距（左右护轨、上下留白），
+ *      textarea 与发送按钮由 hook 内部的 `closest('button, input, textarea…')` 排除；
+ *   2. `.dialogue` —— 整个气泡区（气泡是纯文本、不挡事件），滚轮滚动不受影响。
+ * 立绘舞台与底部栏空隙**都不是**拖动区：点按钮点偏了不该把窗口拖走。
+ *
+ * 曾经在输入行与底栏之间还有一条独立的「拖动」灰条，用户实测后确认
+ * 面板边框 + 气泡区已经够好拖，已删除（`.dragbar*` 规则一并移除）。
+ *
+ * 不用 `-webkit-app-region: drag`：它要求拖拽区把目标包成后代，而 `.dialogue`
+ * 是 `pointer-events: none` + 面板按需回收事件的布局，套上去容易吞掉 textarea 的点击。
+ */
+
+/* 输入行左护轨上的抓手：输入面板的边框区可拖，这里给个可见提示 */
+.dialogue__grip {
+  position: absolute;
+  left: calc(20px + (16px - 5px) / 2 - 1px);
+  /* 和输入区一起上提 4px（见下面对 textarea 的说明），否则抓手会比输入框低一截 */
+  top: calc(50% - 4px);
+  translate: 0 -50%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.dialogue__grip i {
+  width: 5px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.5);
+}
+
+/* 拖动中：光标变握紧的手（grab → grabbing），整个窗口范围内生效 */
+body.is-dragging,
+body.is-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+
+.stage__art,
+.stage__glow,
+.stage__caption,
+.stage__placeholder {
+  pointer-events: none;
+}
+
+/* ------------------------------ 立绘舞台 ------------------------------ */
+
+.stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 1;
+  overflow: hidden;
+}
+
+.stage__inner {
+  position: relative;
+  height: min(84vh, 1000px);
+  width: min(100vw, 1100px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.stage__art {
+  position: absolute;
+  left: 50%;
+  /*
+   * 立绘大小只用 `--art-zoom` 一个量，改的是**布局尺寸**：
+   *  - zoom > 1：height 超过容器、bottom 归零，脚底仍贴着立绘区下沿，能超过原图；
+   *  - zoom < 1：height 按比例缩小，同时把 bottom 抬起同样的差值，顶边不动、底边上移，
+   *    复用老「缩小 + 全身可见」的效果。
+   * 不用 transform / scale：那是合成纹理上的缩放，小窗口放大时等于把低分辨率纹理拉大，
+   * 屏幕上看着和大窗口差不多，实际更糊。
+   * 位移仍走 transform / translate（见下面的纪律），和大小互不影响。
+   */
+  bottom: max(0px, calc((1 - var(--art-zoom, 1)) * 100%));
+  height: calc(100% * var(--art-zoom, 1));
+  width: auto;
+  max-width: none;
+  /*
+   * 位移的三条纪律（这块踩过两次，都是被动画吃掉）：
+   *  1. 水平居中用 `translate: -50% 0`（`-50%` 是元素自身宽度的一半，与立绘宽高比无关）；
+   *  2. 用户的 X/Y 位移放在 `transform` 里 —— **不能**放 `translate`，因为下面的 `breathe`
+   *     无限动画常驻在 `translate` 上（运行期实测 `translate: -50% -8px` 来回摆动），
+   *     写进 `translate` 的值会被动画覆盖掉；
+   *  3. 动画的关键帧**不要动 `transform`**（原来的 `art-in` 末帧写了 `transform: translateY(0)`，
+   *     等于把 `transform` 永久钉成单位矩阵，位移自然纹丝不动）。淡入的位移改用 `translate`。
+   *
+   * `--art-y` 在此取相反号：变量是"向上为正"，而 CSS 的 Y 轴向下。**全项目只有这一处换算**。
+   */
+  translate: -50% 0;
+  transform: translate(var(--art-x, 0px), calc((var(--art-y, 0px) + var(--art-focus-y, 0px)) * -1));
+  object-fit: contain;
+  object-position: bottom center;
+  filter: drop-shadow(0 24px 40px rgba(0, 0, 0, 0.55));
+  user-select: none;
+}
+
+/*
+ * 淡入（只动 translate 的纵向分量，见上）+ 呼吸感：切换动画结束后持续轻微起伏。
+ * 两条都只碰 `translate` / `opacity`，不碰 `transform` —— `transform` 归用户的「立绘位移」。
+ */
+.stage__art--entering {
+  animation: art-in var(--fade, 420ms) ease both, breathe 5.2s ease-in-out 420ms infinite;
+  z-index: 2;
+}
+
+.stage__art--leaving {
+  animation: art-out var(--fade, 420ms) ease both;
+  z-index: 1;
+}
+
+/*
+ * 淡入：只动 `translate` 的纵向分量，**绝不碰 `transform`** ——
+ * `transform` 是留给用户「立绘位移」的，动画一旦写它就等于把位移锁死（实测过）。
+ * 也别写成完整的 `translate: -50% 14px`：那会覆盖基础值里的 `-50%` 居中，
+ * 沿用 `translateY()` 才能只改纵向、保住水平居中。
+ */
+@keyframes art-in {
+  from {
+    opacity: 0;
+    translate: -50% 14px;
+  }
+  to {
+    opacity: 1;
+    translate: -50% 0;
+  }
+}
+
+@keyframes art-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/*
+ * 呼吸感：整层轻微起伏。
+ *
+ * 关键帧里必须**同时写出用户的位移与大小联动量**（`var(--art-x)` / `var(--art-y)` / `var(--art-focus-y)`，注意 Y 要取反）：
+ * 动画的 `transform` 会整体优先于基础样式，如果这里只写 `translateY(-8px)`，
+ * 用户设的位移就被这次起伏覆盖掉了（实测过：位移一起伏就被清零）。
+ * 基础样式那份 `transform` 仍然保留，负责动画未运行时的位移。
+ */
+@keyframes breathe {
+  0%,
+  100% {
+    transform: translate(var(--art-x, 0px), calc((var(--art-y, 0px) + var(--art-focus-y, 0px)) * -1));
+  }
+  50% {
+    /* 起伏 8px：同样要把"向上为正"的变量换算成 CSS 的 Y（取反），再叠加 -8px（即向上 8px） */
+    transform: translate(var(--art-x, 0px), calc((var(--art-y, 0px) + var(--art-focus-y, 0px)) * -1 + 8px));
+  }
+}
+
+.stage__glow {
+  position: absolute;
+  bottom: -12%;
+  left: 50%;
+  translate: -50% 0;
+  width: min(70vw, 780px);
+  height: 320px;
+  background: radial-gradient(closest-side, rgba(110, 168, 255, 0.22), transparent 72%);
+  filter: blur(8px);
+  z-index: 0;
+}
+
+.stage__caption {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(10, 12, 20, 0.5);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-dim);
+  backdrop-filter: blur(10px);
+  z-index: 3;
+}
+
+.stage__name {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.stage__emotion::before {
+  content: '·';
+  margin-right: 6px;
+  opacity: 0.5;
+}
+
+.stage__placeholder {
+  margin: auto;
+  text-align: center;
+  color: var(--text-dim);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  z-index: 2;
+}
+
+.stage__placeholder-face {
+  font-size: 40px;
+  opacity: 0.7;
+}
+
+.stage__placeholder code,
+.muted code {
+  background: rgba(255, 255, 255, 0.08);
+  padding: 3px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+/* ------------------------------ 对话框 ------------------------------ */
+
+/*
+ * 面板贴图只包住**输入行**（输入框 + 发送按钮），对话气泡那一块保持透明
+ * —— 气泡浮在立绘上，加面板会把立绘压住、也显得闷。
+ *
+ * 素材是「舰船面板」原图（Ship_template_desc_bg_2.webp，800×125）：
+ * 两侧金属护轨（x 0–47 / 752–799）与上下金属边（y 0–20 / 115–124）是死像素，
+ * 中间 48–751 与 21–114 是纯色渐变 —— 所以用 border-image 九宫格切，
+ * 角与护轨原样保留，只有渐变中段被拉伸，放到任意尺寸都不变形。
+ *
+ * 素材 URL 由 DialogueBox.tsx 从 components/panelAsset.ts 取（base64 内嵌成 data URI），
+ * 经 CSS 变量 --dialogue-panel 传进来。为什么不直接写在 url() 里：
+ * 构建器不接管 CSS 里的这个路径，打包后 URL 会指向不存在的文件 → 404，
+ * 而桌面壳直接吃打包产物，所以必须走 TS 导入。
+ *
+ * 代价：border-image 与 border-radius 互斥，圆角必须去掉（原图本身就是直角切角造型）。
+ * 面板蓝较亮，所以输入行内再压一层深色蒙版保证输入文字对比度。
+ */
+.dialogue {
+  position: relative;
+  z-index: 4;
+  margin: auto auto 0;
+  /* 滚动条隐藏之后右边不再被占掉 6px，整体放宽一档 */
+  width: min(1040px, calc(100% - 24px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  /* 容器只负责定位气泡列表，本身不可见 */
+  background: none;
+  border: none;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+/*
+ * 气泡区（透明底，浮在立绘上）。
+ *
+ * 上沿做「淡出到消失」：mask 直接挂在**装气泡的滚动容器本身**的上沿
+ * —— 套在里面另加一层包裹元素是不对的，那会把整个列表当成一个整体去淡。
+ * 用 `rgba(0,0,0,0)` 而不是 `transparent`：后者在部分引擎里是预乘插值的，会发灰。
+ *
+ * 滚动条**整条隐藏**（`scrollbar-width: none` + `::-webkit-scrollbar { display: none }`）：
+ * 既省掉 mask 会连滚动条一起淡的尴尬，也让气泡能贴到容器右边、把宽度用满。
+ * 代价是没有滚动位置提示 —— 靠上沿的淡出提示「上面还有内容」。
+ *
+ * 默认（所有引擎）静态淡出；Chromium 上再由 @supports 那段改成「只在上面还有内容时才淡」。
+ *
+ * 排版用 block 而不是 flex：flex 项的 min-height:auto 会跟滚动容器打架，
+ * 气泡间距由 .bubble 的 margin-bottom 提供。
+ */
+/* 气泡区 + 上沿的隐形抓手：抓手要贴在这一块的顶边，所以这里得是定位上下文 */
+.dialogue__bubbles {
+  position: relative;
+}
+
+/*
+ * 上沿的**隐形**抓手：平时完全看不见，鼠标移上去只把光标变成上下双箭头。
+ * 高度 12px、上下各伸出 6px，跨在边界上 —— 太细不好点，太粗会挡住第一条消息的选字。
+ * 它自己 no-drag（不拖窗口），气泡区其它地方照旧是窗口拖动区。
+ */
+.dialogue__resizer {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: -6px;
+  height: 12px;
+  z-index: 3;
+  cursor: ns-resize;
+  pointer-events: auto;
+  /* 拖动过程中不要选中文字 */
+  user-select: none;
+}
+
+/* 拖动期间：整个窗口光标跟随、禁止选中文本，避免拖到一半选了一片字 */
+body.is-resizing-dialogue {
+  user-select: none;
+  cursor: ns-resize;
+}
+
+/*
+ * 拖动期间关掉平滑滚动：拖高度时我们每帧都在补偿 scrollTop，
+ * 平滑滚动会让补偿变成"追不上"，看起来像气泡在漂。
+ */
+body.is-resizing-dialogue .dialogue__scroll {
+  scroll-behavior: auto;
+}
+
+/*
+ * 拖动期间再把"滚动联动淡出"停掉。
+ * 那个淡出是 scroll-timeline 驱动的（滚得越靠下淡得越多），而拖动时 scrollTop 每帧都在变，
+ * 蒙版就会一帧一个样、顶部的气泡忽隐忽现 —— 这也是"抖"的一个来源。
+ * 这里只保留基础的蒙版（按当前高度算），拖动期间稳定不动。
+ */
+body.is-resizing-dialogue .dialogue__scroll {
+  animation: none;
+}
+
+.dialogue__scroll {
+  /*
+   * --dialogue-h 由 DialogueBox 的 ResizeObserver 实时写入（**实际**高度）；
+   * --dialogue-fixed-h 只在用户拖过之后才有（固定高度模式）。
+   */
+  --dialogue-h: 0px;
+  /*
+   * 顶部淡出随高度线性变化：最矮（60px）时≈0，最高时 68px（约 1.5 个气泡高，跟老版本一致）。
+   * 斜率 0.186 ≈ 68 / (426 - 60)，426 是 780 高窗口下对话区能到的最大值。
+   * 为什么不是"半个气泡"（23px）：实测在 300px 左右的框上只有 18px，几乎看不出来，
+   * 用户以为淡出丢了。这个上限就是唯一旋钮，想更淡把 0.186 改小即可。
+   */
+  --dialogue-fade: clamp(0px, calc((var(--dialogue-h) - 60px) * 0.186), 68px);
+  /* 右边只留 8px：没有滚动条占位了，气泡可以贴得更满 */
+  padding: 4px 8px 6px 16px;
+  max-height: var(--dialogue-fixed-h, min(38vh, 340px));
+  overflow-y: auto;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  /*
+   * 关掉浏览器自带的"滚动锚定"。拖动高度时我们自己算 scrollTop，
+   * 浏览器的锚定又会按自己的判断再调一次 —— 两边打架，表现为泡沫在抖。
+   */
+  overflow-anchor: none;
+  /* 气泡区透明：贴图只在输入行 */
+  background: none;
+  /* 容器整块 pointer-events: none，这里要手动收回，否则消息没法滚动 */
+  pointer-events: auto;
+  /* 这里也是拖动区（气泡是纯文本、不挡事件）：光标提示可拖 */
+  cursor: grab;
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0) 0, #000 var(--dialogue-fade));
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0) 0, #000 var(--dialogue-fade));
+}
+
+/*
+ * 固定高度模式（用户拖过抓手）：高度锁死，不再随内容伸缩。
+ * 内容短于这个高度时由 .dialogue__list 把内容压到底部（空位留在顶部）。
+ */
+.dialogue__scroll.is-fixed {
+  max-height: none;
+  height: var(--dialogue-fixed-h, min(38vh, 340px));
+}
+
+/* 底部对齐容器：内容少时贴住输入行，内容多时照常撑高滚动 */
+.dialogue__list {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.dialogue__scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/*
+ * 增强（Chromium 115+）：只有「上面还有内容」时才淡，滚到顶就收干净。
+ * 注意这里是 `@supports (…)` 而不是 `not` —— 默认那份保证任何引擎下至少「淡得住」；
+ * 万一 animation-timeline 不被识别，动画会停在首帧（遮罩尺寸 0）把整个列表淡成透明。
+ */
+@supports (animation-timeline: scroll()) {
+  .dialogue__scroll {
+    animation: dialogue-top-fade linear;
+    animation-timeline: scroll(self block);
+  }
+}
+
+@keyframes dialogue-top-fade {
+  0% {
+    -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0) 0, #000 0);
+    mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0) 0, #000 0);
+  }
+  12%,
+  100% {
+    -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0) 0, #000 var(--dialogue-fade));
+    mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0) 0, #000 var(--dialogue-fade));
+  }
+}
+
+/*
+ * 输入框上方的「撤销」托盘。
+ *
+ * 带动作的胶囊从顶部栈里挪到这里：撤销只有 3 秒、必须点得到，而用户的视线在输入行。
+ * 它**参与布局**（占位）而不是浮在气泡上 —— 浮着会盖住最后一条消息，而它只活 3 秒。
+ */
+.undo-tray {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  margin: 0 8px 6px;
+  /* .dialogue 整块是 pointer-events: none，这里必须收回来，否则点不到「撤销」 */
+  pointer-events: auto;
+}
+
+/* 窄窗下别把胶囊撑出输入行 */
+.undo-tray .toast {
+  max-width: min(360px, 100%);
+  background: rgba(9, 12, 22, 0.97);
+}
+
+/* 气泡行：现在是单列（左侧那个「雪」字头像圆已去掉，宽度全部让给正文） */
+.bubble {
+  display: flex;
+  align-items: flex-end;
+  /* 列表改 block 排版后，间距由这里给（原来靠容器的 flex gap） */
+  margin-bottom: 10px;
+  animation: bubble-in 0.22s ease both;
+}
+
+@keyframes bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.bubble--user {
+  justify-content: flex-end;
+}
+
+/* 连发的助手气泡（多气泡模式）：间距收窄，像同一个人连着说了几句 */
+.bubble--assistant + .bubble--assistant {
+  margin-top: -4px;
+}
+
+/*
+ * 气泡底：默认白色实底 + 深色字（高对比，压在任何立绘上都读得清）。
+ * 透明度由 `--bubble-alpha` 驱动（右键菜单「气泡透明度」或托盘菜单同项），
+ * 它**只作用于底色**，不作用于整块 —— 否则 30% 时字和底一起淡掉，等于不能看。
+ * 变量由 App.tsx 从 localStorage 读出来挂到 .app 上，这里只消费。
+ */
+/*
+ * 气泡卡片是**选字区**，不是拖动区（组件里同时挂了 no-drag）。
+ *
+ * 以前整块 .dialogue 都算拖动区，按下就 startDrag，窗口跟着光标走 ——
+ * 光标相对窗口不动，选区长度永远是 0，文字怎么拖都选不上。
+ * 现在按下卡片交给浏览器做原生选字；卡片外的空白处、输入行边框、立绘仍可拖窗口。
+ * cursor: text 同时盖掉 .dialogue__scroll 的 grab，提示这一块是可选文本。
+ */
+.bubble__body {
+  max-width: min(78%, 680px);
+  padding: 10px 14px;
+  border-radius: 14px;
+  cursor: text;
+  user-select: text;
+  background: rgba(255, 255, 255, var(--bubble-alpha, 1));
+  border: 1px solid rgba(10, 16, 30, 0.16);
+  color: #101828;
+  line-height: 1.65;
+  font-size: 14.5px;
+}
+
+/*
+ * 用户气泡：蓝色渐变保持原样，透明度只作用在**同一组颜色的 alpha 通道**上
+ * —— 用 `var(--bubble-alpha)` 替换原来写死的 0.9，色相/饱和度一个字都没改。
+ */
+.bubble--user .bubble__body {
+  background: linear-gradient(
+    180deg,
+    rgba(76, 134, 232, var(--bubble-alpha, 0.9)),
+    rgba(60, 111, 216, var(--bubble-alpha, 0.9))
+  );
+  border-color: transparent;
+  color: #fff;
+}
+
+.bubble--error .bubble__body {
+  background: rgba(226, 88, 107, 0.14);
+  border-color: rgba(226, 88, 107, 0.45);
+  color: #ffcbd3;
+  font-size: 13px;
+}
+
+.bubble--notice .bubble__body {
+  background: rgba(232, 178, 92, 0.12);
+  border-color: rgba(232, 178, 92, 0.4);
+  color: #ffe3b8;
+  font-size: 13px;
+}
+
+.bubble__text {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 用户随消息发送的图片：单图 MVP，按气泡宽度等比缩放 */
+.bubble__image {
+  display: block;
+  max-width: 100%;
+  max-height: 300px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  object-fit: contain;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.bubble__image:last-child {
+  margin-bottom: 0;
+}
+
+.caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 3px;
+  background: currentColor;
+  vertical-align: text-bottom;
+  animation: blink 1s steps(2, start) infinite;
+}
+
+/* 「正在输入……」：和普通 assistant 气泡同构（不换布局、不跳高度），只是字淡一点 */
+.bubble--typing .bubble__text {
+  color: var(--text-dim);
+}
+
+/*
+ * 「还在回复中」的轻提示：贴在输入行上沿的浮层。
+ * 绝对定位是刻意的 —— 它 2 秒就消失，不该让气泡区跟着跳一下。
+ */
+.dialogue__busy-hint {
+  position: absolute;
+  right: 16px;
+  top: 0;
+  transform: translateY(-108%);
+  padding: 2px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-dim);
+  background: rgba(10, 14, 22, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+@keyframes blink {
+  to {
+    opacity: 0;
+  }
+}
+
+/* 待发送图片预览：在输入行上方，靠右；不参与窗口拖动 */
+.dialogue__attachment {
+  pointer-events: auto;
+  align-self: flex-end;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  margin: 0 16px 6px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: rgba(14, 17, 30, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.dialogue__attachment img {
+  display: block;
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.dialogue__attachment-label {
+  flex: none;
+}
+
+.dialogue__attachment-remove {
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dialogue__attachment-remove:hover {
+  background: rgba(226, 88, 107, 0.22);
+  border-color: rgba(226, 88, 107, 0.5);
+}
+
+.dialogue__attachment-error {
+  color: #ffb4be;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* 输入行：整块就是那块舰船面板，宽度撑满窗口底部，下沿贴住窗口边 */
+.dialogue__input {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  /* Enter 提示要贴着这一行定位 */
+  position: relative;
+  /* 左右留 8px 呼吸，底部不留 —— 面板的金属下沿要压在窗口下沿上 */
+  margin: 0 8px;
+  padding: 2px 8px;
+  border: 18px solid transparent;
+  border-right-width: 36px;
+  border-left-width: 36px;
+  border-image: var(--dialogue-panel) 45 100 45 100 fill stretch;
+  background: none;
+  pointer-events: auto;
+  /* 边框区（左右护轨、上下留白）也是拖动区：光标给可拖提示；
+     textarea 与发送按钮各自有自己的光标规则，会覆盖这一条 */
+  cursor: grab;
+}
+
+.dialogue__input textarea {
+  flex: 1;
+  resize: none;
+  min-height: 40px;
+  max-height: 96px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  /* 面板是深蓝玻璃，输入区压一层深色，白字才压得住 */
+  background: rgba(6, 14, 28, 0.42);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14.5px;
+  line-height: 1.5;
+  outline: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+/*
+ * 素材里玻璃的上下沿并不等厚（白色外框下沿更宽），按常规排版输入区会偏下约 4px，
+ * 看着像贴在玻璃底边上。这里把输入区和发送按钮一起上提 4px，让它们落在玻璃正中；
+ * 用相对定位而不是改 padding —— padding 会改变面板高度，反而把输入区带着一起动。
+ */
+.dialogue__input textarea,
+.dialogue__input .btn {
+  position: relative;
+  top: -4px;
+}
+
+.dialogue__input textarea:focus {
+  border-color: rgba(150, 205, 255, 0.75);
+  background: rgba(6, 14, 28, 0.55);
+}
+
+.dialogue__input textarea::placeholder {
+  /* 比正文暗一档即可：这行现在兼作空态引导语，太暗就看不清（原来用的 #6d7590） */
+  color: #9fb3d0;
+}
+
+/*
+ * 输入框自己撑到 96px 之后会出滚动条：窄窗下那根竖条又占地方又难看。
+ * 只隐藏**滚动条本身**，滚动能力保留（滚轮 / 键盘 / 拖动选择都还能翻）。
+ */
+.dialogue__input textarea {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.dialogue__input textarea::-webkit-scrollbar {
+  display: none;
+}
+
+/* ------------------------------ 设置抽屉 ------------------------------ */
+
+.drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.drawer__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 6, 12, 0.5);
+  backdrop-filter: blur(2px);
+}
+
+.drawer__panel {
+  position: relative;
+  width: min(420px, 100%);
+  height: 100%;
+  background: var(--panel-strong);
+  border-left: 1px solid var(--border);
+  box-shadow: -20px 0 60px rgba(0, 0, 0, 0.5);
+  animation: drawer-in 0.22s ease both;
+  /* 头部 / 可滚动内容 / 底部关闭栏三段式：关闭按钮始终在面板右下角 */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+@keyframes drawer-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.drawer__header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20px 20px 8px;
+}
+
+.drawer__header h2 {
+  font-size: 17px;
+  margin: 0;
+}
+
+/*
+ * 设置分类标签：只做「跳转锚点」，不切页。
+ * 放在滚动区外 → 始终可见，滚到哪一节都能立刻换一类。
+ * 小档 360px 下 6 个 2 字标签刚好一行；再窄就横向滚动，不换行占高度。
+ */
+.drawer__tabs {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  padding: 0 20px 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.drawer__tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.drawer__tab {
+  flex: none;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.drawer__tab:hover {
+  color: var(--text);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+.drawer__tab.is-active {
+  color: var(--text);
+  border-color: rgba(110, 168, 255, 0.55);
+  background: rgba(110, 168, 255, 0.14);
+}
+
+/* 插件：主程序只给容器，页面内容由插件自己的 ui/ 提供 */
+.plugin-frame {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plugin-frame + .plugin-frame {
+  margin-top: 18px;
+}
+
+.plugin-frame__head {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.plugin-frame iframe {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: transparent;
+}
+
+/*
+ * 只有内容区滚动，头部的「设置」和底部的「关闭」不跟着滚。
+ * min-height: 0 是 flex 子项能真正出现滚动条的关键（默认 min-height:auto 会把面板撑高）。
+ */
+.drawer__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 20px 8px;
+}
+
+.drawer__footer {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--panel-strong);
+}
+
+.drawer__hint {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+/* ------------------------------ 说明浮层（?） ------------------------------ */
+/*
+ * 浮层渲染到 body（createPortal）并 position: fixed —— 抽屉面板是 overflow: hidden、
+ * 滚动区是 overflow-y: auto，留在面板里的绝对定位浮层会被裁掉。定位与翻转在 Hint.tsx。
+ *
+ * z-index 取 25：高于抽屉（20），低于审批卡（30）—— 审批期间那张卡是唯一操作入口，不能被盖住。
+ */
+.hint {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.hint__btn {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid rgba(154, 163, 189, 0.5);
+  background: none;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 10px;
+  line-height: 1;
+  cursor: help;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.hint__btn:hover,
+.hint__btn:focus-visible,
+.hint__btn[aria-expanded='true'] {
+  color: var(--text);
+  border-color: var(--accent);
+  background: rgba(110, 168, 255, 0.14);
+  outline: none;
+}
+
+.hint__pop {
+  position: fixed;
+  z-index: 25;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(110, 168, 255, 0.35);
+  background: var(--panel-strong);
+  box-shadow: var(--shadow);
+  color: var(--text-dim);
+  font-size: 11.5px;
+  line-height: 1.65;
+  overflow-y: auto;
+  animation: hint-in 0.14s ease-out;
+}
+
+@keyframes hint-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 拖立绘滑条时抽屉会淡出，浮层也不能单独留在屏幕上 */
+body.is-art-dragging .hint__pop {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ------------------------------ 折叠说明 ------------------------------ */
+/* 一次性教程（新增角色）用；比 ? 能装，关着只占一行 */
+.fold {
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.fold > summary {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--text-dim);
+  cursor: pointer;
+  list-style: none;
+}
+
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold > summary::before {
+  content: '▸';
+  display: inline-block;
+  width: 12px;
+  transition: transform 0.15s ease;
+}
+
+.fold[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.fold > summary:hover {
+  color: var(--text);
+}
+
+.fold[open] > summary {
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+}
+
+.fold__body {
+  padding: 10px 12px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--text-dim);
+}
+
+.fold__body ol {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.fold__body li + li {
+  margin-top: 6px;
+}
+
+.fold__body code {
+  font-size: 11px;
+}
+
+.fold__body pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.28);
+  overflow-x: auto;
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+
+/* ------------------------------ 审批确认卡 ------------------------------ */
+/*
+ * 盖住对话输入行，层级必须高于 `.drawer`（20）：审批期间用户可能正开着设置面板，
+ * 而这张卡是当下唯一的操作入口，不能被抽屉压住。
+ *
+ * left / width / bottom 由 SettingsProposalCard.tsx 按 `.dialogue__input` 的实际矩形
+ * 内联写入 —— 底栏高度、输入框高度、窄窗宽度都不必在这里猜。
+ * 卡片往上长，所以会压住一部分气泡区（审批期间本来也发不了言，可以接受）。
+ */
+.proposal-card {
+  position: fixed;
+  z-index: 30;
+  /*
+   * 桌宠窗口最窄约 300px：长串（模型写的 reason、地名全称）必须能折，
+   * 任何情况下都不许出现横向滚动。
+   */
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  overflow-y: auto;
+  /* 极矮的窗口里允许卡片自己滚，而不是顶出屏幕 */
+  max-height: calc(100vh - 16px);
+  padding: 14px 16px 12px;
+  border-radius: 14px;
+  background: var(--panel-strong);
+  border: 1px solid rgba(150, 195, 255, 0.55);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  /* 焦点由代码交给卡片容器（tabIndex=-1），不画默认焦点环 */
+  outline: none;
+  pointer-events: auto;
+  /*
+   * 只淡入，而且**不写 fill-mode: both**：关键帧里的 opacity 会长期压过普通规则，
+   * 以后想在这个元素上改透明度就会被它吃掉（项目里踩过多次，见 §7.6 那段注释）。
+   */
+  animation: proposal-card-in 0.18s ease-out;
+}
+
+@keyframes proposal-card-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.proposal-card__row {
+  display: flex;
+  align-items: baseline;
+  /* 窄窗口里「改什么」和内容允许折成两行，别把内容挤成一列竖排 */
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-bottom: 7px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.proposal-card__key {
+  flex: 0 0 auto;
+  min-width: 52px;
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+/* 角色切换卡的一句话提问：代替「改什么 / 旧→新」两行 */
+.proposal-card__question {
+  margin: 0 0 10px;
+  color: #d8e2ff;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.7;
+}
+
+.proposal-card__value {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.proposal-card__value--strong {
+  color: #d8e2ff;
+  font-weight: 600;
+}
+
+/* 逐条 diff：「旧 → 新」的旧值划掉，新值高亮 */
+.proposal-card__diff {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.proposal-card__diff li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-width: 0;
+}
+
+.proposal-card__diff-label {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.proposal-card__from {
+  color: var(--text-dim);
+  text-decoration: line-through;
+}
+
+.proposal-card__to {
+  color: #cfe3ff;
+  font-weight: 600;
+}
+
+.proposal-card__arrow {
+  color: var(--text-dim);
+}
+
+.proposal-card__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* 「已生效 / 已保持」：默认占住左边，按钮不会被文字的消失/出现推着跳 */
+.proposal-card__result {
+  margin-right: auto;
+  min-height: 1em;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.proposal-card__result.is-approved {
+  color: var(--ok);
+}
+
+.proposal-card__result.is-kept {
+  color: var(--text-dim);
+}
+
+/* 点了但服务端一直没回应：用警告色，别让人误以为批准成功了 */
+.proposal-card__result.is-stuck {
+  color: var(--warn, #e0a94f);
+}
+
+/* ------------------------------ 胶囊提示 ------------------------------ */
+/*
+ * 窗口顶部居中，容器整块 pointer-events: none，只有胶囊本体接收点击 ——
+ * 这样它既不挡对话正文的滚动，也不挡下面任何可点区域。
+ *
+ * z-index 40：高于审批卡（30）与设置抽屉（20）。「已生效，可撤销」这类提示只有
+ * 几秒钟，不能被任何面板盖住，否则撤销机会就白给了。
+ */
+.toast-stack {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  /* 铺满再靠 max-width 收窄：比 width: max-content 更可控，窄窗口时百分比 max-width 一定算得出来 */
+  width: 100%;
+  max-width: min(440px, calc(100% - 20px));
+  pointer-events: none;
+}
+
+.toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  max-width: 100%;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(9, 12, 22, 0.95);
+  border: 1px solid rgba(150, 195, 255, 0.55);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.5);
+  color: #eaf0ff;
+  font-size: 12.5px;
+  line-height: 1.55;
+  cursor: pointer;
+  /* 长标题 / 地名也不能把胶囊撑出窗口 */
+  overflow-wrap: anywhere;
+  /* 同 `.proposal-card`：只淡入，不写 fill-mode: both，别把 opacity 长期钉死 */
+  animation: toast-in 0.16s ease-out;
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.toast--warn {
+  border-color: rgba(232, 178, 92, 0.6);
+  color: #ffe3b8;
+}
+
+.toast--alert {
+  border-color: rgba(226, 88, 107, 0.6);
+  color: #ffcbd3;
+}
+
+.toast__title {
+  font-weight: 600;
+}
+
+.toast__body {
+  min-width: 0;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.toast--warn .toast__body {
+  color: #e8c9a0;
+}
+
+.toast--alert .toast__body {
+  color: #f0b6bd;
+}
+
+/* 撤销按钮：小胶囊，点完这条提示会一起收起 */
+.toast__action {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(110, 168, 255, 0.55);
+  background: rgba(110, 168, 255, 0.16);
+  color: #cfe3ff;
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.toast__action:hover {
+  background: rgba(110, 168, 255, 0.32);
+}
+
+/* 合并胶囊：标题 + 「点击展开」提示，点开后按条列出并各自可撤销 */
+.toast__hint {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.toast--merged {
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.toast__items {
+  flex-basis: 100%;
+  margin: 6px 0 0;
+  padding: 6px 0 0;
+  list-style: none;
+  border-top: 1px solid rgba(150, 195, 255, 0.22);
+  /* 一次改十几项时别把胶囊顶出窗口，内部滚动 */
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.toast__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.toast__item-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* --------------------------- 大模型连接表单 --------------------------- */
+
+.llm-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.field > span {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+/* 开关：目前用在记忆模块的「自定义浓缩模型」上 */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  cursor: pointer;
+  user-select: none;
+}
+
+.switch input {
+  width: auto;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.field input,
+.field select,
+.field textarea {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(10, 12, 20, 0.72);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.field input:focus,
+.field select:focus,
+.field textarea:focus {
+  border-color: rgba(110, 168, 255, 0.75);
+  background: rgba(16, 20, 34, 0.9);
+}
+
+.field input::placeholder,
+.field textarea::placeholder {
+  color: #6d7590;
+}
+
+.field input:disabled,
+.field select:disabled,
+.field textarea:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+
+.field textarea {
+  min-height: 108px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+/* 上下文用量进度条 */
+.context-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.context-meter__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.context-meter__head b {
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.context-meter__track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.context-meter__fill {
+  height: 100%;
+  border-radius: inherit;
+  background: #5fbf7f;
+  transition: width 0.3s ease, background 0.3s ease;
+}
+
+.context-meter__fill.is-near {
+  background: #e6b450;
+}
+
+.context-meter__fill.is-warn {
+  background: #f08c00;
+}
+
+.context-meter__fill.is-danger {
+  background: #e5484d;
+}
+
+.context-meter__mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.38);
+}
+
+.context-meter__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 11px;
+}
+
+.field__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.field__row input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 免打扰里的第二个小标题：和上面的起止时间拉开一点距离 */
+.quiet-awake {
+  margin-top: 10px;
+}
+
+.field__hint {
+  font-size: 11px;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+/* 立绘位置滑条（设置 →「立绘位置」）：一条 range + 右侧数值 */
+.slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.slider-row input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.slider-row__value {
+  flex: none;
+  min-width: 52px;
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+/* 位移滑条前面的「左右 / 上下」标签（缩放那条没有标签，所以是可选元素） */
+.slider-row__label {
+  flex: none;
+  min-width: 28px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+
+/* 设置 →「远征」：一行一支舰队（编号 + 名字 + 当前状态） */
+.exp-teams {
+  display: flex;
+  flex-direction: column;
+  margin: 2px 0 6px;
+}
+
+.exp-team {
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.exp-team:last-child {
+  border-bottom: none;
+}
+
+/*
+ * 宽一点（桌面默认的 420px 抽屉）三样东西挤在一行；窄到放不下时
+ * flex-wrap 会把剩余时间折到名字下面 —— 不需要写媒体查询。
+ */
+.exp-team__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* 编号是只读的：做成一枚小徽章，而不是一个看起来能改的输入框 */
+.exp-team__no {
+  flex: none;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: rgba(110, 168, 255, 0.14);
+  color: #cfe1ff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.exp-team__name {
+  flex: 1 1 96px;
+  min-width: 0;
+  padding: 6px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: rgba(10, 13, 22, 0.75);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.exp-team__name:focus {
+  outline: none;
+  border-color: rgba(110, 168, 255, 0.75);
+  background: rgba(16, 20, 34, 0.9);
+}
+
+.exp-team__name:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.exp-team__state {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.exp-team__state.is-running {
+  color: #9dc4ff;
+}
+
+/*
+ * 拖动「立绘缩放 / 位移」滑条时（A 方案）：设置面板淡出，好让人直接看立绘。
+ *
+ * 注意是**淡出而不是卸载**：面板一旦被卸载，正在拖的 `<input type="range">` 会从 DOM 里消失，
+ * 拖动当场中断。所以这里只改透明度，组件始终挂着。
+ * 拖动中的数值由 `.drag-readout` 那个浮层显示（滑条本体看不见了，得有个反馈）。
+ *
+ * **不要把 pointer-events 设成 none**：range 正在拖动时，元素一旦不参与命中测试，
+ * Chromium 可能收不到 mouseup，`.is-art-dragging` 就会永远留在 body 上——面板一直透明
+ * 且点不到，只能按 Esc 关设置才能恢复（真实 bug）。拖动中指针本来就被 range 捕获，
+ * 不需要“让出点击”；透明已经够看见立绘了。
+ *
+ * `animation: none` 是必须的：`.drawer__panel` 上挂着 `drawer-in`（`fill-mode: both`），
+ * 它末帧的 `opacity: 1` 会**长期压过**下面这条 `opacity: 0`（实测：pointer-events 生效、
+ * opacity 始终是 1）。这种「动画抢属性」在这个项目里已经踩到第四次了，改动画相关样式时先查这里。
+ */
+body.is-art-dragging .drawer__backdrop,
+body.is-art-dragging .drawer__panel {
+  animation: none;
+  opacity: 0;
+}
+
+/* 拖动数值浮层：贴在窗口顶部居中，只有拖动期间才显示 */
+.drag-readout {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  translate: -50% 0;
+  z-index: 30;
+  max-width: calc(100% - 24px);
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(9, 12, 22, 0.95);
+  border: 1px solid rgba(150, 195, 255, 0.65);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+  color: #eaf0ff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.drag-readout.is-on {
+  opacity: 1;
+}
+
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.link-btn:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.link-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ------------------------------ 快捷键设置 ------------------------------ */
+.shortcut-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.shortcut-row__label {
+  flex: 1 1 130px;
+  min-width: 110px;
+  font-size: 13px;
+}
+
+.shortcut-row__label small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-dim);
+  font-size: 11.5px;
+}
+
+.shortcut-key {
+  min-width: 96px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #cfe3ff;
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.shortcut-key.is-empty {
+  color: var(--text-dim);
+}
+
+.shortcut-key.is-recording {
+  border-color: rgba(110, 168, 255, 0.7);
+  color: #eaf2ff;
+}
+
+.shortcut-key.is-conflict {
+  border-color: rgba(232, 178, 92, 0.5);
+  color: #ffe3b8;
+}
+
+.form-result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  word-break: break-word;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+
+/* 原始返回折叠起来，默认只给人看一句人话 */
+.form-result details {
+  margin-top: 6px;
+}
+
+.form-result summary {
+  cursor: pointer;
+  font-size: 11px;
+  opacity: 0.75;
+  outline: none;
+}
+
+.form-result summary:hover {
+  opacity: 1;
+}
+
+.form-result code {
+  display: block;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.38);
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--text-dim);
+  word-break: break-all;
+  max-height: 150px;
+  overflow: auto;
+}
+
+.form-result.is-ok {
+  background: rgba(88, 201, 138, 0.12);
+  border-color: rgba(88, 201, 138, 0.45);
+  color: #b8f0d0;
+}
+
+.form-result.is-bad {
+  background: rgba(226, 88, 107, 0.12);
+  border-color: rgba(226, 88, 107, 0.45);
+  color: #ffcbd3;
+}
+
+/* ---------------- 设置 →「角色能改什么」（权限三档 / 驻地） ---------------- */
+
+/*
+ * 这一节在抽屉中间，窗口最窄只有 330px：所有行都用 flex-wrap 收，
+ * 不给任何元素写死宽度。这里也**不加动画** —— 面板本身挂着 drawer-in
+ * （fill-mode: both），同一元素再挂一条动画会互相抢 opacity / transform
+ * （见 .is-art-dragging 那段注释）。
+ */
+
+/* 三档权限：纵向排列，每档一行标题 + 一句人话 */
+.tier-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tier {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  cursor: pointer;
+}
+
+.tier:hover {
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+.tier.is-active {
+  border-color: rgba(110, 168, 255, 0.55);
+  background: rgba(110, 168, 255, 0.1);
+}
+
+/* 切换中：整行变淡，且不再吃点击（radio 自己也 disabled 了） */
+.tier.is-disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.tier input {
+  flex: none;
+  width: auto;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+  cursor: inherit;
+}
+
+.tier__body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tier__title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.tier__desc {
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+/* 「推荐」小标：只提示默认值，别做成可点的按钮 */
+.tier__badge {
+  flex: none;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--ok);
+  border: 1px solid rgba(88, 201, 138, 0.4);
+  background: rgba(88, 201, 138, 0.1);
+}
+
+/* 只读白名单：让「本版只有这一项」一眼可见 */
+.scope-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.scope-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.scope-list b {
+  font-weight: 500;
+}
+
+.scope-list span {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+/* 当前驻地一行：城市 + 来源徽章 + 重新定位；窄窗时按钮自己换到下一行 */
+.location-now {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.location-now__place {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.location-now__empty {
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+/* 修改记录：一条记录占三行（时间/来源、旧→新、依据），330px 也放得下 */
+.audit-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.audit-list li {
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.audit-list__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.audit-list__head time {
+  font-size: 11px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.audit-list__diff {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.audit-list__reason {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.drawer__section {
+  padding: 16px 0;
+  border-top: 1px solid var(--border);
+}
+
+.drawer__section h3 {
+  font-size: 13px;
+  color: var(--text-dim);
+  margin: 0 0 10px;
+  letter-spacing: 0.06em;
+}
+
+.kv {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  margin: 6px 0;
+}
+
+.kv span {
+  color: var(--text-dim);
+}
+
+.muted {
+  color: var(--text-dim);
+  font-size: 12.5px;
+  line-height: 1.7;
+  margin: 8px 0 0;
+}
+
+.warning {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(232, 178, 92, 0.12);
+  border: 1px solid rgba(232, 178, 92, 0.35);
+  color: #ffe3b8;
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.warning code {
+  background: rgba(0, 0, 0, 0.28);
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.emotion-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.module-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.module-list li {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+}
+
+.module-list__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.module-list__id {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.module-list__tools {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  line-height: 1.6;
+}
+
+.activity-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.activity-list li {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+}
+
+.activity-list li.is-bad {
+  background: rgba(226, 88, 107, 0.12);
+  border-color: rgba(226, 88, 107, 0.4);
+}
+
+.activity-list__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.activity-list__head time {
+  color: var(--text-dim);
+  font-size: 11px;
+  flex: 0 0 auto;
+}
+
+.activity-list code {
+  display: block;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--text-dim);
+  word-break: break-all;
+  line-height: 1.55;
+}
+
+.tag {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+
+.tag--ready {
+  color: var(--ok);
+  border-color: rgba(88, 201, 138, 0.4);
+  background: rgba(88, 201, 138, 0.1);
+}
+
+.tag--stub {
+  color: var(--warn);
+  border-color: rgba(232, 178, 92, 0.4);
+  background: rgba(232, 178, 92, 0.1);
+}
+
+.tag--error {
+  color: var(--danger);
+  border-color: rgba(226, 88, 107, 0.4);
+  background: rgba(226, 88, 107, 0.1);
+}
+
+/*
+ * 驻地来源徽章（设置 →「角色能改什么」）。
+ * 颜色要跟 `.tag--ready / --stub` 一个规矩：auto 绿 = 程序猜的、
+ * manual 灰 = 自己填的、model 黄 = 角色改的（最该多看一眼的那个）。
+ * 必须放在 `.tag` 之后 —— 同特异性下后写的赢，放前面会被 `.tag` 的 border/color 盖掉。
+ */
+.tag--loc-auto {
+  color: var(--ok);
+  border-color: rgba(88, 201, 138, 0.4);
+  background: rgba(88, 201, 138, 0.1);
+}
+
+.tag--loc-manual {
+  color: var(--text);
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.tag--loc-model {
+  color: var(--warn);
+  border-color: rgba(232, 178, 92, 0.4);
+  background: rgba(232, 178, 92, 0.1);
+}
+
+/* ------------------------------ 移动端 ------------------------------ */
+
+@media (max-width: 720px) {
+  .bottombar {
+    gap: 6px;
+    padding: 2px 8px 8px;
+  }
+
+  .bottombar__left,
+  .bottombar__center,
+  .bottombar__right {
+    gap: 6px;
+  }
+
+  /* 窄屏按钮收一点内边距：小档 360px 一行要装下 6 个元素。
+     齿轮按钮（.btn--icon）必须排除：它要 padding: 0 才能把 26px 的图标放进 30px 圆钮，
+     否则这条 (0,2,0) 的规则会压过 .btn--icon 的 padding: 0，SVG 被 flex 压成 6px 宽。 */
+  .bottombar .btn:not(.btn--icon) {
+    padding: 8px 11px;
+    font-size: 13px;
+  }
+
+  .persona-chip {
+    padding: 5px 11px;
+  }
+
+  /* 护轨收到 12px，抓手跟着往左挪，否则会压到输入框上 */
+  .dialogue__grip {
+    left: calc(12px + (12px - 5px) / 2 - 1px);
+  }
+
+  .stage__inner {
+    height: 78vh;
+  }
+
+  .dialogue {
+    width: calc(100% - 16px);
+  }
+
+  .dialogue__input {
+    /* 窄屏上护轨按比例收窄，否则两侧端角会把输入区挤没 */
+    border-width: 16px;
+    border-right-width: 34px;
+    border-left-width: 34px;
+    margin: 0 4px;
+    padding: 2px 6px;
+  }
+
+  .dialogue__scroll {
+    max-height: 40vh;
+    padding: 2px 6px 4px 10px;
+  }
+
+  .bubble__body {
+    max-width: 86%;
+  }
+
+  .stage__caption {
+    display: none;
+  }
+}

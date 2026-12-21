@@ -1,0 +1,63 @@
+appId: com.SecretaryShip.desktop
+productName: 你的秘书舰
+copyright: Copyright © 2026
+
+directories:
+  app: packaging/app
+  output: release
+  buildResources: build
+
+# 只打包运行所需的文件；源码、.env、个人记忆和运行时 data 不会被整体带入。
+# data 只通过 packaging/extra 白名单带入彩蛋封印文件。
+files:
+  - dist/**/*
+  - "!dist/*.map"
+  - package.json
+
+asar: true
+npmRebuild: false
+
+# 这些是主程序在安装根目录下要找的运行时资源。
+# from 相对 packaging/app，to 相对安装根目录。
+extraFiles:
+  - from: packaging/extra/models
+    to: models
+  - from: packaging/extra/config
+    to: config
+  - from: packaging/extra/data
+    to: data
+  - from: packaging/extra/apps
+    to: apps
+  - from: packaging/extra/licenses
+    to: licenses
+  - from: packaging/extra/图标.png
+    to: 图标.png
+  - from: packaging/extra/使用说明.txt
+    to: 使用说明.txt
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  # 直接给 PNG，由 electron-builder 生成多尺寸 exe 图标（16–256）。
+  # 源头始终是根目录 图标.png，打包前由 scripts/package-app.mjs 复制到这里。
+  icon: build/icon.png
+  executableName: 你的秘书舰
+  # GitHub Release 会丢弃附件名里的中文，发布产物统一用 ASCII 文件名；
+  # 安装后的程序名、快捷方式名和窗口标题仍然是「你的秘书舰」。
+  artifactName: SecretaryShip-Setup-${version}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 你的秘书舰
+  uninstallDisplayName: 你的秘书舰
+  installerLanguages:
+    - zh_CN
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false

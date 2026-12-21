@@ -1,0 +1,23 @@
+{
+  "id": "xuejian",
+  "name": "雪见",
+  "description": "原创驱逐舰娘「雪见」· 人设示例（不在《战舰少女R》图鉴中）",
+  "userTitle": "提督",
+  "defaultEmotion": "smile",
+  "scale": 1,
+  "anchor": "bottom",
+  "emotions": { "smile": { "file": "art/smile.png", "label": "微笑" },
+    "laugh": { "file": "art/laugh.png", "label": "笑", "beat": 300 },
+    "smug": { "file": "art/smug.png", "label": "得意" },
+    "mysterious": { "file": "art/mysterious.png", "label": "神秘微笑" },
+    "teasing": { "file": "art/teasing.png", "label": "挑逗" },
+    "eager": { "file": "art/eager.png", "label": "热情" },
+    "shy": { "file": "art/shy.png", "label": "害羞", "pause": true, "beat": 300 },
+    "dazed": { "file": "art/dazed.png", "label": "恍惚", "pause": true, "beat": 400 },
+    "shocked": { "file": "art/shocked.png", "label": "惊讶", "beat": 300 },
+    "serious": { "file": "art/serious.png", "label": "严肃" },
+    "gloomy": { "file": "art/gloomy.png", "label": "郁闷" },
+    "crying": { "file": "art/crying.png", "label": "哭泣", "pause": true, "beat": 500 },
+    "angry": { "file": "art/angry.png", "label": "生气", "beat": 500 }
+  }
+}

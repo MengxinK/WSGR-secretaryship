@@ -1,0 +1,169 @@
+/*
+ * UI 调试台的样式。
+ *
+ * 只作用于调试台自己的类和 iframe 边框；**不要**在这里改 .app / .stage / .drawer
+ * 这些应用内样式 —— 预览必须和真实运行一致，否则验收结论不可信。
+ */
+
+.pg {
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+  background: #080a12;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.pg__side {
+  width: 268px;
+  flex: 0 0 268px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 18px 16px 24px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  background: var(--bg-soft);
+}
+
+.pg__head h1 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.pg__muted {
+  margin: 0;
+  color: var(--text-dim);
+  line-height: 1.65;
+}
+
+.pg__muted--small {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.pg__muted code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 12px;
+}
+
+.pg__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pg__group h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--text-dim);
+  text-transform: uppercase;
+}
+
+.pg__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pg__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pg__item:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.pg__item.is-active {
+  border-color: rgba(110, 168, 255, 0.55);
+  background: rgba(110, 168, 255, 0.14);
+}
+
+.pg__item-index {
+  color: var(--text-dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pg__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pg__btn {
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pg__btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.pg__main {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  min-width: 0;
+  overflow: auto;
+}
+
+.pg__frame-wrap {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: center;
+}
+
+/*
+ * 预览框：尺寸由外层 iframe 的 width/height 决定。
+ * 阴影与描边只是为了让"这就是桌宠窗口"一眼看得出来，不参与内部排版。
+ */
+.pg__frame {
+  display: block;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  background: #0b0d16;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.55);
+}
+
+.pg__info {
+  display: flex;
+  gap: 10px;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-dim);
+  line-height: 1.6;
+}
+
+.pg__info strong {
+  flex: 0 0 auto;
+  color: var(--text);
+  font-weight: 600;
+}

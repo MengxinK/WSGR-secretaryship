@@ -1,0 +1,26 @@
+{
+  "id": "USS Gearing",
+  "name": "基林",
+  "description": "港区的初始舰，您的第一任秘书舰。",
+  "userTitle": "司令官",
+  "reminderVoice": "用基林的口吻说：先看时间、天气或刚聊的事，说一句具体的关心或提醒，再说哪支舰队回来了。说快了会咬到舌头，别报参数。",
+  "defaultEmotion": "smile",
+  "scale": 1,
+  "anchor": "bottom",
+  "emotions": { "smile": { "file": "art/smile.png", "label": "微笑", "resting": true },
+    "shy": { "file": "art/shy.png", "label": "害羞", "pause": true, "beat": 300 },
+    "serious": { "file": "art/serious.png", "label": "严肃" },
+    "angry": { "file": "art/angry.png", "label": "生气", "beat": 500 },
+    "worried": { "file": "art/worried.png", "label": "担心" },
+    "puzzled": { "file": "art/puzzled.png", "label": "困惑", "pause": true, "beat": 200 },
+    "wry": { "file": "art/wry.png", "label": "无奈", "pause": true, "beat": 200 },
+    "smug": { "file": "art/smug.png", "label": "得意" },
+    "teasing": { "file": "art/teasing.png", "label": "挑逗" },
+    "laugh": { "file": "art/laugh.png", "label": "大笑", "beat": 300 },
+    "reluctant": { "file": "art/reluctant.png", "label": "为难", "pause": true, "beat": 200 },
+    "shocked": { "file": "art/shocked.png", "label": "惊讶", "beat": 300 },
+    "gloomy": { "file": "art/gloomy.png", "label": "郁闷" },
+    "crying": { "file": "art/crying.png", "label": "哭泣", "pause": true, "beat": 500 },
+    "search": { "file": "art/search.png", "label": "搜索中", "system": true }
+  }
+}
